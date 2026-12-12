@@ -2169,69 +2169,96 @@
         reviewTextEl.textContent = "Gemini is reviewing your code...";
         reviewTextEl.classList.add("loading");
 
-        const apiKey = typeof window.GEMINI_API_KEY === "string" ? window.GEMINI_API_KEY.trim() : "";
-        if (!apiKey || apiKey === "PASTE_KEY_HERE") {
-          reviewTextEl.textContent = pickFallbackReview();
-          reviewTextEl.classList.remove("loading");
-          return;
-        }
-
         const controller = new AbortController();
         state.reviewAbortController = controller;
         const timeoutId = setTimeout(function () {
           controller.abort();
-        }, 3000);
+        }, 4000);
 
-        const promptText =
-          "You are a witty senior developer doing a code review of a player's bug-squashing run. " +
-          "Score: " + score + ", best combo: x" + bestCombo + ", squashed: " + squashed + ", missed: " + missed + ". " +
-          "Reply with ONE short, funny line (max 20 words) styled like a code review comment. No emojis, no quotation marks.";
-
+        // 1. First, attempt to call the serverless API endpoint (/api/review)
+        // This endpoint securely reads GEMINI_API_KEY from environment variables (.env / Vercel)
         try {
-          const url =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" +
-            encodeURIComponent(apiKey);
-
-          const response = await fetch(url, {
+          const apiResponse = await fetch("/api/review", {
             method: "POST",
             headers: {
               "Content-Type": "application/json"
             },
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [{ text: promptText }]
-                }
-              ]
-            }),
+            body: JSON.stringify({ score, bestCombo, squashed, missed }),
             signal: controller.signal
           });
 
-          clearTimeout(timeoutId);
-
-          if (!response.ok) {
-            throw new Error("Non-200 response");
+          if (apiResponse.ok) {
+            const data = await apiResponse.json();
+            if (data && typeof data.review === "string" && data.review.trim().length > 0) {
+              clearTimeout(timeoutId);
+              const cleaned = sanitizeReviewLine(data.review);
+              reviewTextEl.textContent = cleaned || pickFallbackReview();
+              reviewTextEl.classList.remove("loading");
+              state.reviewAbortController = null;
+              return;
+            }
           }
-
-          const data = await response.json();
-          const candidateText =
-            data &&
-            data.candidates &&
-            data.candidates[0] &&
-            data.candidates[0].content &&
-            data.candidates[0].content.parts &&
-            data.candidates[0].content.parts[0] &&
-            data.candidates[0].content.parts[0].text;
-
-          const cleaned = sanitizeReviewLine(candidateText);
-          reviewTextEl.textContent = cleaned || pickFallbackReview();
-        } catch (err) {
-          clearTimeout(timeoutId);
-          reviewTextEl.textContent = pickFallbackReview();
-        } finally {
-          reviewTextEl.classList.remove("loading");
-          state.reviewAbortController = null;
+        } catch (apiErr) {
+          // If /api/review is not reachable (e.g. running via file:// or without server), fall through
         }
+
+        // 2. Direct client-side API call if GEMINI_API_KEY is configured in window (e.g. config.js)
+        const apiKey = typeof window.GEMINI_API_KEY === "string" ? window.GEMINI_API_KEY.trim() : "";
+        if (apiKey && apiKey !== "PASTE_KEY_HERE") {
+          const promptText =
+            "You are a witty senior developer doing a code review of a player's bug-squashing run. " +
+            "Score: " + score + ", best combo: x" + bestCombo + ", squashed: " + squashed + ", missed: " + missed + ". " +
+            "Reply with ONE short, funny line (max 20 words) styled like a code review comment. No emojis, no quotation marks.";
+
+          try {
+            const url =
+              "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" +
+              encodeURIComponent(apiKey);
+
+            const response = await fetch(url, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    parts: [{ text: promptText }]
+                  }
+                ]
+              }),
+              signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+
+            if (response.ok) {
+              const data = await response.json();
+              const candidateText =
+                data &&
+                data.candidates &&
+                data.candidates[0] &&
+                data.candidates[0].content &&
+                data.candidates[0].content.parts &&
+                data.candidates[0].content.parts[0] &&
+                data.candidates[0].content.parts[0].text;
+
+              const cleaned = sanitizeReviewLine(candidateText);
+              reviewTextEl.textContent = cleaned || pickFallbackReview();
+              reviewTextEl.classList.remove("loading");
+              state.reviewAbortController = null;
+              return;
+            }
+          } catch (err) {
+            // Proceed to built-in fallback
+          }
+        }
+
+        // 3. Fallback to built-in senior dev review quotes if no key or requests failed
+        clearTimeout(timeoutId);
+        reviewTextEl.textContent = pickFallbackReview();
+        reviewTextEl.classList.remove("loading");
+        state.reviewAbortController = null;
       }
 
       function endRound() {

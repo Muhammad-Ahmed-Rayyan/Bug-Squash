@@ -1,0 +1,19 @@
+{
+  "name": "bug-squash",
+  "version": "1.0.0",
+  "description": "Bug Squash - A fast-paced browser arcade game with Gemini AI code reviews",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [
+    "game",
+    "arcade",
+    "bug-squash",
+    "gemini-ai",
+    "web-audio",
+    "vercel"
+  ],
+  "license": "MIT"
+}

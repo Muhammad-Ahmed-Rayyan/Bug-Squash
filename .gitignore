@@ -1,1 +1,15 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# API keys and local config
 config.js
+
+# Dependencies & Build output
+node_modules/
+.vercel/
+
+# Operating system files
+.DS_Store
+Thumbs.db
